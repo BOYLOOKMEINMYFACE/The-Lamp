@@ -1,4 +1,5 @@
-"""LampInflater: inflates a cylinder mesh shaped by song points (Kangaroo port).
+"""
+LampInflater: inflates a cylinder mesh shaped by song points (Kangaroo port).
 
 The mesh is a (V+1) x U grid: row r is a ring at height r/V * height, column c is at
 angle c/U * 360 deg. Internally vertices are held as a grid array G[r, c, xyz], so every

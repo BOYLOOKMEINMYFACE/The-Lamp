@@ -1,4 +1,5 @@
 """StripSplitter: unrolls the lamp's horizontal rings into tabbed strips, nests them, writes SVG."""
+
 import math, os
 import numpy as np
 
