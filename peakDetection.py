@@ -9,12 +9,14 @@ Detect sound peaks (e.g. bird song notes) in ONE sound file.
     peaks = sound.get_peaks()
     for peak in peaks:
         print(peak)
-    # [(time_s, frequency_hz, intensity_db, prominence_db), ...]
+    # [(time_s, frequency_hz, intensity_db), ...]
+    sound.prominence_db   # [prominence of peaks[0], of peaks[1], ...]
 
   time_s        time of the peak in seconds
   frequency_hz  dominant frequency at that moment (within the bird band)
   intensity_db  loudness in dB relative to the loudest point in the file (0 dB = loudest)
-  prominence_db how far the peak rises above its surrounding valleys (dB)
+  prominence_db how far the peak rises above its surrounding valleys (dB);
+                kept as an attribute, not in the peak tuples
 
 Requires:  pip install librosa scipy numpy
 (mp3 decoding needs ffmpeg or a recent libsndfile; librosa handles this.)
@@ -54,10 +56,11 @@ class PeakDetection:
         self.min_separation_s = min_separation_s
         self.min_intensity_db = min_intensity_db
         self.smooth_frames = smooth_frames
-        self._peaks = None  # filled in by detect()
+        self._peaks = None         # filled in by detect()
+        self.prominence_db = None  # filled in by detect(); one value per peak, same order
 
     def detect(self):
-        """Return [(time_s, frequency_hz, intensity_db, prominence_db), ...] in time order."""
+        """Return [(time_s, frequency_hz, intensity_db), ...] in time order."""
         times, band_freqs, band_db = self._band_spectrogram()
 
         # Intensity envelope: loudest bin in the band for each frame
@@ -75,17 +78,17 @@ class PeakDetection:
         )
 
         peaks = []
-        for i, prom in zip(peak_idx, props["prominences"]):
+        for i in peak_idx:
             f_bin = band_db[:, i].argmax()
             peaks.append(
                 (
                     round(float(times[i]), 3),
                     round(float(band_freqs[f_bin]), 1),
                     round(float(band_db[f_bin, i]), 1),
-                    round(float(prom), 1),
                 )
             )
         self._peaks = peaks
+        self.prominence_db = [round(float(prom), 1) for prom in props["prominences"]]
         return peaks
 
     def get_peaks(self):
