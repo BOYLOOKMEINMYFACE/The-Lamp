@@ -1,21 +1,20 @@
 """
 peakDetection.py
 
-Detect sound peaks (e.g. bird song notes) in one sound file.
+Detect sound peaks (e.g. bird song notes) in ONE sound file.
 
     from peakDetection import PeakDetection
 
-    peaks = PeakDetection("birdSoundData/song.mp3").detect()
+    sound = PeakDetection("sound.mp3 PATH")
+    peaks = sound.get_peaks()
+    for peak in peaks:
+        print(peak)
     # [(time_s, frequency_hz, intensity_db, prominence_db), ...]
 
   time_s        time of the peak in seconds
   frequency_hz  dominant frequency at that moment (within the bird band)
   intensity_db  loudness in dB relative to the loudest point in the file (0 dB = loudest)
   prominence_db how far the peak rises above its surrounding valleys (dB)
-
-Usage from the terminal (prints the peaks):
-    python peakDetection.py                      # asks you to type the file
-    python peakDetection.py birdSoundData/song.mp3
 
 Requires:  pip install librosa scipy numpy
 (mp3 decoding needs ffmpeg or a recent libsndfile; librosa handles this.)
@@ -55,6 +54,7 @@ class PeakDetection:
         self.min_separation_s = min_separation_s
         self.min_intensity_db = min_intensity_db
         self.smooth_frames = smooth_frames
+        self._peaks = None  # filled in by detect()
 
     def detect(self):
         """Return [(time_s, frequency_hz, intensity_db, prominence_db), ...] in time order."""
@@ -85,7 +85,14 @@ class PeakDetection:
                     round(float(prom), 1),
                 )
             )
+        self._peaks = peaks
         return peaks
+
+    def get_peaks(self):
+        """Return the peaks from the last detect(), running it first if needed."""
+        if self._peaks is None:
+            self.detect()
+        return self._peaks
 
     def _band_spectrogram(self):
         """Load the file and return (times, freqs, dB spectrogram) within the bird band."""
@@ -103,14 +110,3 @@ class PeakDetection:
         # Keep only the bird frequency band (drops wind/traffic rumble and hiss)
         band = (freqs >= self.fmin) & (freqs <= self.fmax)
         return times, freqs[band], S_db[band, :]
-
-
-if __name__ == "__main__":
-    file_str = sys.argv[1] if len(sys.argv) > 1 else input("Enter the sound file: ")
-    # Strip quotes/spaces left over from drag-and-drop or copy-paste
-    file_path = Path(file_str.strip().strip("'\"")).expanduser()
-    if not file_path.is_file():
-        sys.exit(f"'{file_path}' is not a file.")
-
-    for peak in PeakDetection(file_path).detect():
-        print(peak)
