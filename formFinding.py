@@ -20,9 +20,9 @@ from stripSplitter import StripSplitter
 
 # Slider values from the .gh file (except pieces)
 DEFAULTS = dict(
-    song=-1, max_gap=1.0, fit_each=False, y_len=15.0, z_len=5.0, r_min=1.5, r_max=5.0, spacing=30.0,
-    radius=6.0, height=60.0, margin=2.0, u_mult=5, v_count=23, place_col=0,
-    load=5.1, spring_strength=0.1266, spring_mult=1.0, rim_strength=1e6, song_strength=10000.0,
+    song=-1, max_gap=1.0, fit_each=False, r_len=2.0, theta_weight=0.9, freq_range="song",
+    radius=6.0, height=60.0, margin=2.0, u_mult=5, v_count=23,
+    load=1.5, spring_strength=0.1266, spring_mult=1.0, song_strength=10000.0, planar_strength=200.0,
     pieces=3, slit_thickness=0.449, slit_width=0.716, tab_sides="all",
     sheet_w=24.0, sheet_h=18.0, sheet_gap=0.191, rotations=70,
     max_iter=50000, threshold=1e-6,
@@ -89,8 +89,9 @@ def parse_args():
     ap.add_argument("--units", default="in", help="SVG unit per model unit (default: in)")
     ap.add_argument("--sheet", nargs=2, type=float, metavar=("W", "H"), help="sheet size (default 24 18)")
     ap.add_argument("--tab-sides", choices=["all", "one"], help="tabs on every seam edge or one side")
+    ap.add_argument("--freq-range", choices=["song", "all", "fixed"], help="pitch range per song, across all songs, or 2500-8000 Hz")
     for k, v in DEFAULTS.items():
-        if k in ("tab_sides", "sheet_w", "sheet_h"):
+        if k in ("tab_sides", "freq_range", "sheet_w", "sheet_h"):
             continue
         flag = "--" + k.replace("_", "-")
         if isinstance(v, bool):
@@ -108,6 +109,8 @@ def parse_args():
         p["sheet_w"], p["sheet_h"] = a.sheet
     if a.tab_sides:
         p["tab_sides"] = a.tab_sides
+    if a.freq_range:
+        p["freq_range"] = a.freq_range
     return a, p
 
 
