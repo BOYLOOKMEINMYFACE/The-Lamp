@@ -1,4 +1,4 @@
-"""StripSplitter: unrolls the lamp into tabbed strips, nests them, writes SVG."""
+"""StripSplitter: unrolls the lamp's horizontal rings into tabbed strips, nests them, writes SVG."""
 import math, os
 import numpy as np
 
@@ -43,34 +43,35 @@ class StripSplitter:
     def _tabbed(self, kind):
         if kind == "rim":
             return False
-        return self.p["tab_sides"] == "all" or kind in ("right", "split_bottom")
+        return self.p["tab_sides"] == "all" or kind in ("top", "split_right")
 
     # -- steps
     def split(self):
-        """Unroll each vertical strip (split into pieces) flat and add tabs."""
+        """Unroll each horizontal ring (split into pieces) flat and add tabs.
+        Ring A is at the bottom; pieces 1, 2, ... follow the ring around the lamp."""
         X, U, V, p = self.lamp.X, self.lamp.U, self.lamp.V, self.p
         vid = lambda r, c: r * U + c % U
         D = lambda i, j: float(np.linalg.norm(X[i] - X[j]))
-        nP = max(1, min(V, int(round(p["pieces"]))))
+        nP = max(1, min(U, int(round(p["pieces"]))))
         self.pieces = []
-        for c in range(U):
+        for r in range(V):
             for k in range(nP):
-                r0, r1 = k * V // nP, (k + 1) * V // nP
-                # unroll quad by quad as triangles (a,b,c), (a,c,d)
-                Lr, Rr = [(0.0, 0.0)], [(D(vid(r0, c), vid(r0, c + 1)), 0.0)]
-                for r in range(r0, r1):
+                c0, c1 = k * U // nP, (k + 1) * U // nP
+                # unroll quad by quad, left to right, as triangles (a,c,d), (a,b,c)
+                Bot, Top = [(0.0, 0.0)], [(0.0, D(vid(r, c0), vid(r + 1, c0)))]
+                for c in range(c0, c1):
                     a, b, cc, d = vid(r, c), vid(r, c + 1), vid(r + 1, c + 1), vid(r + 1, c)
-                    A, B = Lr[-1], Rr[-1]
-                    C2 = self._place(A, B, D(a, cc), D(b, cc), 1)
-                    D2 = self._place(A, C2, D(a, d), D(cc, d), -self._side_of(A, C2, B))
-                    Rr.append(C2)
-                    Lr.append(D2)
-                n = r1 - r0
+                    A, D2 = Bot[-1], Top[-1]
+                    C2 = self._place(A, D2, D(a, cc), D(d, cc), -1)
+                    B2 = self._place(A, C2, D(a, b), D(cc, b), -self._side_of(A, C2, D2))
+                    Bot.append(B2)
+                    Top.append(C2)
+                n = c1 - c0
                 # CCW outline; rim edges are plain cuts, the rest get tabs
-                segs = [(Lr[0], Rr[0], "rim" if r0 == 0 else "split_bottom")]
-                segs += [(Rr[i], Rr[i + 1], "right") for i in range(n)]
-                segs += [(Rr[n], Lr[n], "rim" if r1 == V else "split_top")]
-                segs += [(Lr[i], Lr[i - 1], "left") for i in range(n, 0, -1)]
+                segs = [(Bot[i], Bot[i + 1], "rim" if r == 0 else "bottom") for i in range(n)]
+                segs += [(Bot[n], Top[n], "split_right")]
+                segs += [(Top[i], Top[i - 1], "rim" if r == V - 1 else "top") for i in range(n, 0, -1)]
+                segs += [(Top[0], Bot[0], "split_left")]
 
                 outline, folds = [], []
                 for s, e, kind in segs:
@@ -85,8 +86,8 @@ class StripSplitter:
                     outline.append((s[0] + nx * t + ux * inset, s[1] + ny * t + uy * inset))
                     outline.append((e[0] + nx * t - ux * inset, e[1] + ny * t - uy * inset))
                     folds.append([s, e])
-                creases = [[Lr[i], Rr[i]] for i in range(1, n)]
-                label = self._letter(c) + (str(k + 1) if nP > 1 else "")
+                creases = [[Bot[i], Top[i]] for i in range(1, n)]
+                label = self._letter(r) + (str(k + 1) if nP > 1 else "")
                 self.pieces.append(dict(label=label, outline=np.array(outline),
                                         score=[np.array(f) for f in folds + creases]))
         return self

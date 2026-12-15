@@ -32,7 +32,8 @@ SETTINGS = dict(
     freq_range="song",  # pitch range: "song" (per song), "all" (across songs) or "fixed" (2500-8000 Hz)
     radius=6.0, height=60.0, margin=2.0, u_mult=5, v_count=23,
     load=1.5, spring_strength=0.1266, spring_mult=1.0, song_strength=10000.0, planar_strength=200.0,
-    pieces=3, slit_thickness=0.449, slit_width=0.716,
+    pieces=2,           # pieces each horizontal ring is split into
+    slit_thickness=0.449, slit_width=0.716,
     tab_sides="all",    # glue tabs on "all" seam edges or "one" side
     sheet_w=24.0, sheet_h=18.0, sheet_gap=0.191, rotations=70,
     max_iter=50000, threshold=1e-6,
@@ -70,7 +71,7 @@ def main():
     if WRITE_OBJ:
         lamp.write_obj(os.path.join(OUT_FOLDER, "lamp.obj"))
 
-    print(f"{lamp.U} strips -> {len(strips.pieces)} pieces on {len(strips.sheets)} sheet(s) in {OUT_FOLDER}/")
+    print(f"{lamp.V} rings -> {len(strips.pieces)} pieces on {len(strips.sheets)} sheet(s) in {OUT_FOLDER}/")
     if strips.oversize:
         print(f"WARNING: {len(strips.oversize)} piece(s) bigger than one sheet were left out: "
               f"{', '.join(strips.oversize)}. Raise pieces or enlarge sheet_w/sheet_h in SETTINGS.")
