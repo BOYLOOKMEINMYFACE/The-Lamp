@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """
-formFinding.py - Python port of callingFormFind.gh.
+formFinding.py - creates lamp from sound files
 
 Bird-song recordings -> peaks -> inflated lamp form -> unrolled strips with glue tabs -> SVG cut sheets.
+PeakDetection (peakDetection.py) -> LampInflater (lampInflater.py) -> StripSplitter (stripSplitter.py)
 
     python formFinding.py                            # asks you to type the folder
     python formFinding.py birdSoundData/Blue_Jay     # every .mp3 in the folder, one lamp slice each
-
-PeakDetection (peakDetection.py) -> LampInflater (lampInflater.py) -> StripSplitter (stripSplitter.py)
 
 Change the lamp by editing SETTINGS below.
 Output in OUT_FOLDER: sheet_NN.svg (red = cut, blue dashed = score), all_sheets.svg, lamp.obj (if WRITE_OBJ).
@@ -19,6 +18,8 @@ from pathlib import Path
 from lampInflater import LampInflater
 from peakDetection import PeakDetection
 from stripSplitter import StripSplitter
+
+folder = "/Users/yutong.zhao/Documents/GitHub/The-Lamp/birdSoundData/Blue_Jay"
 
 OUT_FOLDER = "cutfiles"
 UNITS = "in"        # SVG unit per model unit
@@ -38,11 +39,12 @@ SETTINGS = dict(
 )
 
 
-def choose_folder():
+def choose_folder(path):
     """Return the folder given on the command line, or ask for one."""
-    text = sys.argv[1] if len(sys.argv) > 1 else input("Enter the folder with the .mp3 files: ")
+    # text = sys.argv[1] if len(sys.argv) > 1 else input("Enter the folder with the .mp3 files: ")
+    
     # Strip quotes/spaces left over from drag-and-drop or copy-paste
-    folder = Path(text.strip().strip("'\"")).expanduser()
+    folder = Path(path.strip().strip("'\"")).expanduser()
     if not folder.is_dir():
         sys.exit(f"'{folder}' is not a folder.")
     return folder
@@ -53,17 +55,12 @@ def load_songs(folder):
     songs = []
     for file in sorted(f for f in folder.iterdir() if f.suffix.lower() == ".mp3"):
         peaks = PeakDetection(file).get_peaks()
-        if peaks:
-            songs.append((file.stem, peaks))
-        else:
-            print(f"  Skipped {file.name}: no peaks found")
-    if not songs:
-        sys.exit(f"No .mp3 files with peaks in {folder}")
+        songs.append((file.stem, peaks))
     return songs
 
 
 def main():
-    songs = load_songs(choose_folder())
+    songs = load_songs(choose_folder(folder))
     print(f"Read {len(songs)} song file(s):")
 
     lamp = LampInflater(songs, SETTINGS).inflate()
