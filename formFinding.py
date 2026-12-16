@@ -6,7 +6,7 @@ Bird-song recordings -> peaks -> inflated lamp form -> unrolled strips with glue
 PeakDetection (peakDetection.py) -> LampInflater (lampInflater.py) -> StripSplitter (stripSplitter.py)
 
     python formFinding.py                            # asks you to type the folder
-    python formFinding.py birdSoundData/Blue_Jay     # every .mp3 in the folder, one lamp slice each
+    python formFinding.py birdSoundData/Blue_Jay     # every .mp3 and .wav in the folder, one lamp slice each
 
 Change the lamp by editing SETTINGS below.
 Output in OUT_FOLDER: sheet_NN.svg (red = cut, blue dashed = score), all_sheets.svg, lamp.obj (if WRITE_OBJ).
@@ -52,9 +52,9 @@ def choose_folder(path):
 
 
 def load_songs(folder):
-    """Return [(name, [(time_s, frequency_hz, intensity_db), ...]), ...], one per .mp3."""
+    """Return [(name, [(time_s, frequency_hz, intensity_db), ...]), ...], one per .mp3 or .wav."""
     songs = []
-    for file in sorted(f for f in folder.iterdir() if f.suffix.lower() == ".mp3"):
+    for file in sorted(f for f in folder.iterdir() if f.suffix.lower() in (".mp3", ".wav")):
         peaks = PeakDetection(file).get_peaks()
         songs.append((file.stem, peaks))
     return songs
