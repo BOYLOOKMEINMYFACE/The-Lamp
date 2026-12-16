@@ -1,0 +1,440 @@
+<!-- Visualization for formfinding
+  -->
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Lamp: form finding check</title>
+<style>
+:root{color-scheme:dark;--bg:#151413;--panel:#1d1b19;--line:#35312d;--ink:#f1ece4;--muted:#a79f94;--accent:#f2b866;
+  font:14px/1.4 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);display:grid;grid-template-columns:minmax(0,1fr) 300px;height:100vh;overflow:hidden}
+main{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-width:0;min-height:0}
+.bar{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line)}
+h1{font-size:15px;font-weight:600;margin:0 auto 0 0}
+.seg{display:flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{border:0;border-radius:0;background:none;color:var(--muted);padding:5px 11px}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed=true]{background:var(--accent);color:#211a10;font-weight:600}
+button,select,input[type=number]{font:inherit;color:var(--ink);background:#2a2724;border:1px solid var(--line);border-radius:6px;padding:5px 9px}
+button{cursor:pointer}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.views{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,42%);min-height:0}
+.view{position:relative;min-width:0;min-height:0;overflow:hidden}
+.view+.view{border-left:1px solid var(--line)}
+.view canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#gl{cursor:grab;touch-action:none}#gl:active{cursor:grabbing}
+#over{pointer-events:none}
+.note{position:absolute;left:14px;bottom:10px;color:var(--muted);font-size:12px;pointer-events:none}
+#busy{position:absolute;left:14px;top:12px;color:var(--accent);font-size:13px}
+#legend{display:flex;align-items:center;gap:9px;font-size:12px;color:var(--muted);min-height:20px}
+#legend i{width:130px;height:9px;border-radius:2px}
+.stats{display:flex;flex-wrap:wrap;gap:8px 28px;padding:11px 16px;border-top:1px solid var(--line);align-items:flex-end}
+.stats div span{display:block;color:var(--muted);font-size:12px}
+.stats div b{font-weight:600;font-variant-numeric:tabular-nums}
+.stats #legend{margin-left:auto}
+aside{background:var(--panel);border-left:1px solid var(--line);overflow:auto;padding:4px 16px 20px}
+section{padding:14px 0;border-bottom:1px solid var(--line)}section:last-child{border:0}
+h2{font-size:13px;font-weight:600;margin:0 0 10px}
+.row{display:grid;grid-template-columns:1fr 76px;gap:2px 10px;align-items:center;margin-top:9px}
+.row label{color:var(--muted)}.row input[type=number]{width:100%;padding:2px 6px;text-align:right}
+.row input[type=range]{grid-column:1/-1;width:100%;margin:0;accent-color:var(--accent)}
+.row select{grid-column:1/-1;width:100%}
+.chk{display:flex;gap:8px;align-items:center;margin-top:9px;color:var(--muted)}.chk input{accent-color:var(--accent)}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+p{margin:8px 0 0;color:var(--muted);font-size:12.5px}
+code{display:block;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border-radius:5px;padding:8px 9px;font:12px/1.5 ui-monospace,Menlo,monospace}
+#tip{position:fixed;z-index:5;pointer-events:none;background:#0d0c0b;border:1px solid var(--line);border-radius:6px;padding:7px 10px;font-size:12.5px;white-space:pre;display:none}
+.err{color:#ff9d8f}
+@media(max-width:820px){body{display:block;height:auto;overflow:auto}main{display:block}.views{height:74vh}aside{border:0}}
+</style>
+</head>
+<body>
+<main>
+  <div class="bar">
+    <h1>Form finding check</h1>
+    <div class="seg" id="stage" role="group" aria-label="Solver stage">
+      <button data-v="0">Start</button><button data-v="1">Inflated</button><button data-v="2">Flattened</button></div>
+    <div class="seg" id="mode" role="group" aria-label="Surface colour">
+      <button data-v="lamp">Lamp</button><button data-v="radius">Radius</button><button data-v="warp">Warp</button><button data-v="diff" disabled title="Load a lamp.obj first">Difference</button></div>
+  </div>
+  <div class="views">
+    <div class="view">
+      <canvas id="gl" tabindex="0" aria-label="3D lamp. Drag or use arrow keys to turn, scroll or plus and minus to zoom, Home to reset."></canvas>
+      <canvas id="over"></canvas><div id="busy" role="status"></div>
+      <div class="note">Drag to turn, scroll to zoom, double-click to reset</div>
+    </div>
+    <div class="view"><canvas id="map" aria-label="Unrolled lamp surface with song peaks"></canvas></div>
+  </div>
+  <div class="stats"><div id="stats" style="display:contents"></div><div id="legend"></div></div>
+</main>
+<aside>
+  <section><h2>Bird songs</h2>
+    <div class="row"><select id="set" aria-label="Song folder"></select></div>
+    <div class="row"><select id="song" aria-label="Song"></select></div>
+    <div class="btns"><button id="csvBtn">Open CSV files</button></div>
+    <input type="file" id="csv" accept=".csv" multiple hidden><p id="csvMsg" class="err" hidden></p>
+  </section>
+  <section><h2>Show</h2>
+    <label class="chk"><input type="checkbox" id="sPts" checked>Song peaks and their miss</label>
+    <label class="chk"><input type="checkbox" id="sWire" checked>Quad edges and ring letters</label>
+    <label class="chk"><input type="checkbox" id="sXray">See-through surface</label>
+  </section>
+  <section><h2>Form settings</h2><div id="params"></div>
+    <div class="btns"><button id="reset">Reset to defaults</button></div></section>
+  <section><h2>Check against Python</h2>
+    <code id="cmd"></code>
+    <div class="btns"><button id="copy">Copy settings</button><button id="objBtn">Open lamp.obj</button></div>
+    <input type="file" id="obj" accept=".obj" hidden>
+    <p id="objMsg">Set these in formFinding.py and run it from The-Lamp folder (it needs the .mp3 files). Then open cutfiles/lamp.obj to see where it differs from this page.</p></section>
+</aside>
+<div id="tip"></div>
+<script id="data" type="application/json">[{"name":"Indigo Bunting","path":"birdSoundData/Indigo_Bunting","songs":[{"name":"XC1006770","rows":[[3.82,3876.0,-12.5],[4.063,4328.2,-7.5],[4.383,3876.0,-7.6],[4.592,4629.6,0.0],[4.986,4155.9,-5.3],[5.248,3940.6,-5.0],[5.718,4629.6,-9.9],[5.956,4823.4,-12.7],[6.13,3789.8,-6.4],[6.322,3122.3,-7.0],[6.653,3617.6,-9.8],[7.285,4026.7,-20.5],[15.807,3553.0,-8.5],[16.062,3789.8,-9.2],[16.237,5232.6,-5.9],[16.358,3789.8,-9.0],[16.544,4500.4,-6.8],[16.91,3897.5,-5.5],[16.991,6460.0,-8.4],[17.078,5103.4,-4.6],[17.984,3768.3,-6.5],[18.152,3100.8,-5.2]]},{"name":"XC1107064","rows":[[2.99,5038.8,-17.0],[3.245,4909.6,-1.8],[3.396,6632.2,-5.6],[3.721,4500.4,-4.7],[3.982,4349.7,0.0],[4.156,6180.0,-2.1],[4.36,3962.1,-3.9],[4.569,6869.1,-4.2],[12.249,5275.6,-20.1],[12.521,4780.4,-12.6],[12.696,6158.5,-7.1],[12.945,4199.0,-3.0],[13.253,4349.7,-3.3],[13.45,6287.7,-4.5],[13.648,4005.2,-4.6],[13.874,6653.8,-12.7]]},{"name":"XC1146756","rows":[[3.013,4522.0,-16.2],[3.204,4457.4,-14.9],[3.448,3466.8,-17.6],[3.587,4349.7,-7.0],[3.738,4328.2,-15.8],[3.855,4155.9,-15.3],[4.11,4608.1,-15.4],[4.644,4328.2,-19.1],[4.847,3488.4,-11.2],[5.074,3553.0,-2.6],[5.161,5512.5,-11.4],[15.018,4780.4,-29.8],[15.099,4500.4,-20.8],[15.197,4522.0,-28.4],[15.273,4478.9,-24.5],[18.262,4349.7,-22.8],[18.489,4414.3,-15.5],[18.686,4414.3,-9.7],[19.029,4349.7,0.0],[19.36,4349.7,-5.1],[19.592,4414.3,-12.5],[20.068,4651.2,-12.6],[20.381,5491.0,-3.8],[20.486,3617.6,-2.5]]}]},{"name":"Blue Jay","path":"birdSoundData/Blue_Jay/blueJayPeaks","songs":[{"name":"XC1036141 - Blue Jay - Cyanocitta cristata","rows":[[0.975,2648.6,-9.5],[2.009,2799.3,-7.7],[4.319,2476.3,-31.2],[4.481,2454.8,-34.7],[5.538,2885.4,-11.7],[6.316,2777.8,-9.1],[7.558,2907.0,-10.6],[8.046,2282.5,-34.7],[8.429,2777.8,-7.1],[9.497,2993.1,-8.4],[12.365,2820.8,-12.5],[13.061,2842.4,-8.7],[13.758,2950.0,-9.9],[14.454,2885.4,-10.4],[15.43,2756.2,-7.8],[15.813,2390.2,-31.2],[16.149,2993.1,-7.9],[16.881,2993.1,-15.5],[17.694,2411.7,-33.5],[17.984,2433.3,-32.7],[18.669,2261.0,-35.5],[21.896,2756.2,-10.0],[22.57,2993.1,-10.4],[23.568,2411.7,-36.4],[23.905,2863.9,-9.1],[24.752,3789.8,-9.5],[25.507,2993.1,-6.7],[26.61,2820.8,-9.1],[27.632,2756.2,-37.1],[30.174,1162.8,-35.7],[31.01,2153.3,-38.2],[31.335,2454.8,-35.0],[32.322,2476.3,-36.3],[32.717,2454.8,-32.1],[34.691,2325.6,-32.8],[35.051,2368.7,-36.7],[36.061,2476.3,-35.2],[36.339,2476.3,-33.0],[36.571,2627.1,-33.8],[36.676,1162.8,-34.0],[37.256,2217.9,-33.9],[37.64,2648.6,-31.5],[39.799,2368.7,-33.9],[40.182,2519.4,-39.7],[43.27,2153.3,-31.8],[43.549,2497.9,-31.4],[43.828,2497.9,-28.9],[44.025,2497.9,-30.5],[44.536,2390.2,-5.6],[45.604,2562.5,-5.1],[46.452,2842.4,-7.1],[46.602,2454.8,-7.9],[47.322,2863.9,-8.6],[48.054,2907.0,-5.7],[49.203,2497.9,-7.2],[50.596,2519.4,-33.5],[50.794,2519.4,-31.3],[51.037,2433.3,-35.1],[52.28,1141.3,-29.6],[53.116,2648.6,-1.4],[54.311,2648.6,0.0],[55.124,2627.1,-2.3],[55.89,1098.2,-33.0],[58.979,2519.4,-30.0],[59.234,2454.8,-33.2],[60.581,1098.2,-33.5],[61.359,2476.3,-35.6],[62.055,2670.1,-37.0],[62.647,1248.9,-32.4],[64.006,2217.9,-35.5],[64.505,2519.4,-34.2],[64.772,2519.4,-34.1],[65.364,2648.6,-36.4],[69.068,2519.4,-29.8],[69.242,2519.4,-29.0],[69.532,2519.4,-28.6],[73.015,2411.7,-33.9],[73.282,1098.2,-30.8],[74.641,2519.4,-7.5],[77.636,2454.8,-35.3],[77.926,2476.3,-34.2]]},{"name":"XC1046664 - Blue Jay - Cyanocitta cristata","rows":[[2.043,3359.2,-10.2],[2.728,3445.3,-13.8],[3.077,3574.5,-7.5],[4.226,3466.8,-10.1],[4.528,3596.0,-11.8],[4.76,3553.0,-8.3],[5.41,3445.3,-13.7],[5.84,3746.8,-19.4],[6.362,3273.0,-10.8],[7.175,3768.3,-12.4],[7.465,3553.0,-9.9],[8.011,3466.8,-14.8],[8.638,3617.6,-12.0],[8.882,3553.0,-14.2],[9.23,3725.2,-11.0],[10.449,3466.8,-12.4],[11.227,3531.4,-13.3],[11.923,3617.6,-13.2]]},{"name":"XC545364 - Blue Jay - Cyanocitta cristata","rows":[[2.09,3596.0,-12.3],[3.274,3617.6,-13.1],[5.341,3682.2,-5.9],[6.641,3596.0,-0.3],[8.231,3531.4,-6.8],[9.741,3509.9,-10.3],[12.365,3509.9,-2.7],[13.862,3574.5,-13.0],[14.803,2885.4,-13.5],[15.499,3682.2,-11.6],[16.533,3596.0,-11.0],[17.856,3574.5,-4.5],[18.692,3445.3,-13.5],[19.087,3531.4,-14.9],[20.271,3617.6,-18.9],[21.014,3789.8,-16.2],[21.792,3553.0,-16.3]]},{"name":"XC555073 - Blue Jay - Cyanocitta cristata","rows":[[0.151,1938.0,-12.0],[2.206,2885.4,-11.5],[2.403,2971.6,-14.9],[2.647,1938.0,-14.4],[3.053,2885.4,-7.8],[3.251,2863.9,-9.9],[3.529,1938.0,-18.3],[4.052,2842.4,-7.2],[4.249,2863.9,-7.7],[4.563,1938.0,-12.5],[5.062,2863.9,-4.4],[5.271,2863.9,-4.7],[5.793,1894.9,-15.4],[6.339,2842.4,-4.7],[6.536,2885.4,-4.8],[7.57,1033.6,-22.9],[8.951,3746.8,-22.5],[9.392,1938.0,-18.9],[9.601,2024.1,-21.3],[9.927,2885.4,-7.3],[10.124,2885.4,-5.5],[10.426,1916.5,-9.0],[10.728,2863.9,-5.4],[10.925,2885.4,-4.6],[11.703,2863.9,-2.8],[11.912,2885.4,-4.6],[12.19,2863.9,-2.7],[12.411,2885.4,-1.0],[12.91,1938.0,-9.6],[13.224,2885.4,-3.8],[13.421,2885.4,-2.4],[13.99,2863.9,-0.8],[14.211,2885.4,0.0],[14.698,1938.0,-10.5],[14.896,2002.6,-17.3],[15.163,2842.4,-4.2],[15.372,2885.4,-10.1],[16.3,2885.4,-7.7],[16.776,1938.0,-11.4],[18.088,2907.0,-4.2],[18.297,2885.4,-9.3],[18.483,2863.9,-10.9],[18.715,2863.9,-2.2],[18.924,2885.4,-4.6],[19.133,2885.4,-4.5],[19.656,2799.3,-2.1],[19.888,2820.8,-4.0],[20.41,2885.4,-3.9],[20.608,2885.4,-4.5],[21.304,2907.0,-2.6],[21.513,2885.4,-2.3],[21.734,1938.0,-4.5],[22.593,2820.8,-1.2]]}]},{"name":"American Sparrow","path":"birdSoundData/American_Sparrow/amSparrowPeaks","songs":[{"name":"XC1197323 - American Tree Sparrow - Spizelloides arborea","rows":[[5.851,6739.9,-25.0],[7.175,6826.0,-31.7],[9.16,6653.8,-19.1],[13.537,6804.5,-20.0],[24.648,6912.2,-34.9],[27.829,6653.8,-39.8],[30.708,6783.0,-26.9],[31.509,6761.4,-33.4],[32.067,6610.7,-34.9],[33.321,6696.8,-30.2],[34.76,6632.2,-39.2]]},{"name":"XC568655 - American Tree Sparrow - Spizelloides arborea","rows":[[1.834,5168.0,-16.4],[2.067,5168.0,-8.5],[2.241,5168.0,-11.4],[2.38,4199.0,-7.9],[2.519,4500.4,-6.6],[2.81,4242.0,-10.5],[3.042,3832.9,-9.1],[3.17,5663.2,-0.8],[3.471,3876.0,-9.8],[3.738,4435.8,-7.9],[3.843,6395.4,-7.5],[4.075,4758.8,-34.6],[5.724,1141.3,-33.9],[7.059,6675.3,-36.0],[8.301,6180.0,-35.6],[10.298,5168.0,-17.3],[10.612,5189.5,-12.8],[10.797,5146.4,-13.1],[10.925,4199.0,-4.1],[11.111,4672.7,-5.8],[11.401,4134.4,-4.7],[11.622,4328.2,-12.5],[11.726,5641.7,-4.0],[12.098,3531.4,-5.8],[12.341,4694.2,-7.9],[12.434,6416.9,-9.5],[13.003,3746.8,-38.6],[14.303,1615.0,-36.6],[16.707,4801.9,-35.2],[17.043,4285.1,-28.3],[18.797,5124.9,-29.0],[19.087,5146.4,-14.5],[19.261,5146.4,-12.1],[19.4,4155.9,-11.0],[19.586,4737.3,-9.4],[19.853,4242.0,-10.0],[20.097,4349.7,-9.0],[20.19,5684.8,-8.6],[20.573,3639.1,-6.7],[20.817,4629.6,-11.3],[20.921,6438.4,-12.0],[21.246,1205.9,-30.9],[22.001,3316.1,-35.2],[22.256,1205.9,-27.1],[22.442,2928.5,-29.1],[22.872,4522.0,-30.4],[23.034,3789.8,-22.4],[23.51,3036.2,-29.4],[24.044,4608.1,-23.7],[24.126,3574.5,-22.7],[24.323,4629.6,-24.2],[24.718,1765.7,-36.6],[25.159,1205.9,-24.4],[25.31,4629.6,-22.2],[25.554,1205.9,-31.2],[26.099,4715.8,-27.5],[26.227,4651.2,-19.8],[26.355,3596.0,-21.3],[26.622,2002.6,-37.4],[27.005,4543.5,-29.0],[27.098,3509.9,-28.3],[27.562,5168.0,-30.5],[27.957,5189.5,-19.8],[28.212,5189.5,-13.3],[28.375,5168.0,-9.0],[28.502,4220.5,-4.6],[28.653,4565.0,-0.4],[28.955,4155.9,0.0],[29.164,4177.4,-11.3],[29.269,5684.8,-1.3],[29.605,3832.9,-3.3],[29.861,4371.2,-12.3],[29.965,6416.9,-17.5]]},{"name":"XC608741 - American Tree Sparrow - Spizelloides arborea","rows":[[0.093,4586.6,-26.2],[0.755,3897.5,-22.8],[1.138,4931.1,-7.2],[1.242,3509.9,-7.9],[1.416,4888.0,-11.5],[1.567,3725.2,-3.7],[1.927,3768.3,-5.7],[2.159,4952.6,-7.7],[2.252,3617.6,-5.8],[2.38,2713.2,-22.0],[2.496,4909.6,-4.1],[2.67,3682.2,-3.9],[2.972,4823.4,-4.9],[3.077,3682.2,-9.1],[3.495,3682.2,-3.6],[3.773,4780.4,-5.9],[4.122,4866.5,-4.3],[4.342,4845.0,-7.9],[4.516,5168.0,-6.5],[4.702,3660.6,-1.4],[4.888,4758.8,-9.2],[5.236,5017.2,-2.4],[5.422,3768.3,-6.9],[5.689,4995.7,-8.2],[5.863,3660.6,-3.0],[6.211,4780.4,-5.0],[6.513,5017.2,-9.0],[6.699,6223.1,-9.3],[6.896,4715.8,-12.1],[7.047,4866.5,-6.5],[7.245,5641.7,-7.2],[7.442,5038.8,-8.2],[7.906,4801.9,-5.4],[8.081,3682.2,-2.9],[8.371,4780.4,-6.8],[8.499,5469.4,-7.6],[8.905,4780.4,-7.0],[9.021,3725.2,-6.9],[9.207,5017.2,-3.2],[9.346,4737.3,-7.3],[9.799,4845.0,-5.5],[9.915,5512.5,-6.7],[10.066,5663.2,-7.0],[10.298,5469.4,0.0],[10.53,4737.3,-3.4],[10.658,4801.9,-4.3],[10.983,4801.9,-8.2],[11.111,5706.3,-4.2],[11.633,4737.3,-15.7],[11.726,4629.6,-18.9],[11.819,3337.6,-14.1],[12.19,4801.9,-27.3],[12.376,4823.4,-27.6],[13.038,6912.2,-31.6],[13.479,4715.8,-20.7],[13.56,3940.6,-21.6],[13.746,4866.5,-11.1],[13.874,4974.2,-6.2],[15.093,4952.6,-20.2],[15.488,4931.1,-13.3],[15.592,4888.0,-11.9],[15.778,5620.2,-13.7],[16.161,4974.2,-7.9],[16.266,3703.7,-10.4],[16.405,3703.7,-18.7],[16.684,4995.7,-9.2],[16.765,4974.2,-14.1],[16.858,3660.6,-11.3],[17.763,5254.1,-22.5],[18.065,4823.4,-20.9],[18.715,4866.5,-29.0],[18.878,3553.0,-28.0],[19.029,4629.6,-27.8],[19.168,5081.8,-25.0],[19.273,4909.6,-25.3],[19.586,5103.4,-28.1],[19.888,4931.1,-15.2],[20.259,4909.6,-17.9],[20.399,4845.0,-19.9],[20.689,4888.0,-17.1],[20.793,4758.8,-11.4],[21.188,4823.4,-22.1],[21.629,4737.3,-24.8],[21.908,4995.7,-23.2],[22.256,4888.0,-25.6],[22.454,3703.7,-17.7],[22.686,4349.7,-31.0],[23.371,4931.1,-18.5],[23.591,3531.4,-25.0],[23.812,4974.2,-13.7],[23.905,3789.8,-23.0],[24.056,4909.6,-15.9],[24.16,4112.8,-18.8],[24.311,4995.7,-19.5],[24.474,4715.8,-19.7],[24.636,3531.4,-22.5],[24.869,5168.0,-20.6],[24.985,4823.4,-18.0],[26.157,5340.2,-23.7],[26.529,4694.2,-20.8],[26.784,5081.8,-25.4],[26.924,4845.0,-19.2],[27.562,4995.7,-27.4],[27.771,4845.0,-11.9],[27.968,5340.2,-20.3],[28.154,4780.4,-25.0],[28.688,5017.2,-8.2],[28.874,3553.0,-17.0],[29.222,4974.2,-23.3],[29.362,4737.3,-21.6],[29.698,4866.5,-25.1],[30.279,3811.4,-22.1],[30.708,5017.2,-28.8],[30.813,4952.6,-13.3],[30.999,3380.7,-15.6],[31.649,4952.6,-16.0],[31.742,4715.8,-22.0],[31.823,3294.6,-19.8],[32.264,4931.1,-21.9],[33.135,2799.3,-28.3],[33.901,5168.0,-27.2],[34.482,4974.2,-9.1],[34.679,3359.2,-21.8],[36.304,5017.2,-20.3],[36.931,4888.0,-20.3],[37.175,4931.1,-18.2]]}]}]</script>
+<script>
+"use strict";
+/* ---------------------------------------------------------------- solver
+   Port of lampInflater.py (same names, same steps). If the Python changes, change this too;
+   "Open lamp.obj" shows whether the two still agree. Vertices are [r*U + c] * 3, axis at x = y = 0. */
+function solveLamp(songs, p) {
+  const TAU = 2 * Math.PI, clip = (v, a, b) => Math.min(b, Math.max(a, v));
+  // 1. songs -> (r, theta, z)
+  const chosen = p.song < 0 ? songs.map((_, i) => i) : [p.song % songs.length];
+  const data = chosen.map(idx => {
+    const rows = songs[idx].rows; let t = 0;
+    const T = rows.map((q, i) => { let dt = i ? q[0] - rows[i - 1][0] : 0; if (p.max_gap > 0) dt = Math.min(dt, p.max_gap); return t += dt; });
+    return { idx, rows, T };
+  });
+  const pct = (a, q) => { a = [...a].sort((x, y) => x - y); const i = (a.length - 1) * q, k = Math.floor(i); return a[k] + (i - k) * ((a[k + 1] ?? a[k]) - a[k]); };
+  const allF = data.flatMap(d => d.rows.map(q => q[1])), longest = Math.max(...data.map(d => d.T.at(-1)));
+  const sliceW = TAU / data.length, pts = [];
+  data.forEach((d, slot) => {
+    const f = p.freq_range === "song" ? d.rows.map(q => q[1]) : allF;
+    let lo = 2500, hi = 8000;
+    if (p.freq_range !== "fixed") { const a = pct(f, .05), b = pct(f, .95); if (b - a > 1) { lo = a; hi = b; } }
+    const dur = p.fit_each ? d.T.at(-1) : longest;
+    d.rows.forEach((q, i) => pts.push({
+      song: d.idx, time: q[0], freq: q[1], db: q[2],
+      r: p.radius + (2 * clip((q[2] + 30) / 30, 0, 1) - 1) * p.r_len,
+      theta: (slot + .5) * sliceW + (clip((q[1] - lo) / (hi - lo), 0, 1) - .5) * sliceW * p.theta_weight,
+      z: p.margin / 2 + d.T[i] * (dur > 0 ? (p.height - p.margin) / dur : 0) }));
+  });
+  // 2. grid, anchors
+  const U = Math.max(3, Math.round(data.length * p.u_mult)), V = p.v_count, n = (V + 1) * U;
+  const G0 = new Float64Array(n * 3), cs = [], sn = [];
+  for (let c = 0; c < U; c++) { cs[c] = Math.cos(TAU * c / U); sn[c] = Math.sin(TAU * c / U); }
+  for (let i = 0; i < n; i++) { const c = i % U; G0[i * 3] = p.radius * cs[c]; G0[i * 3 + 1] = p.radius * sn[c]; G0[i * 3 + 2] = p.height * ((i - c) / U) / V; }
+  const Wa = new Float64Array(n), Rw = new Float64Array(n);
+  for (const s of pts) {
+    const u = ((s.theta % TAU) + TAU) % TAU / TAU * U, v = s.z / p.height * V, c0 = Math.floor(u), r0 = Math.floor(v), fu = u - c0, fv = v - r0;
+    for (const [dr, dc, w] of [[0, 0, (1 - fv) * (1 - fu)], [0, 1, (1 - fv) * fu], [1, 0, fv * (1 - fu)], [1, 1, fv * fu]]) {
+      const row = r0 + dr, i = row * U + (c0 + dc) % U;
+      if (row > 0 && row < V) { Wa[i] += w * p.song_strength; Rw[i] += w * p.song_strength * s.r; }
+    }
+  }
+  const sw = p.spring_strength, restRing = 2 * p.radius * Math.sin(Math.PI / U) * p.spring_mult, restVert = p.height / V * p.spring_mult;
+  const ld = p.load / ((V - 1) * U), K = new Float64Array(n * 3), F = new Float64Array(n * 3);   // K = load + Ta (constant part)
+  for (let i = 0; i < n; i++) { const c = i % U; K[i * 3] = (ld + Rw[i]) * cs[c]; K[i * 3 + 1] = (ld + Rw[i]) * sn[c]; K[i * 3 + 2] = Wa[i] * G0[i * 3 + 2]; }
+  function spring(G, i, j, rest) {
+    const dx = G[j * 3] - G[i * 3], dy = G[j * 3 + 1] - G[i * 3 + 1], dz = G[j * 3 + 2] - G[i * 3 + 2], L = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    const k = .5 * sw * (L - rest) / Math.max(L, 1e-9);
+    F[i * 3] += dx * k; F[i * 3 + 1] += dy * k; F[i * 3 + 2] += dz * k; F[j * 3] -= dx * k; F[j * 3 + 1] -= dy * k; F[j * 3 + 2] -= dz * k;
+  }
+  function solve(G, force, W) {
+    const lo = p.radius - p.r_len, hi = p.radius + p.r_len; let it = 0, move = Infinity;
+    while (it < p.max_iter && move >= p.threshold) {
+      force(G); let m = 0;
+      for (let i = U; i < n - U; i++) {
+        const a = i * 3; let x = G[a] + F[a] / W[i], y = G[a + 1] + F[a + 1] / W[i]; const z = G[a + 2] + F[a + 2] / W[i];
+        const rc = Math.max(Math.sqrt(x * x + y * y), 1e-9), k = clip(rc, lo, hi) / rc; x *= k; y *= k;
+        m += (x - G[a]) ** 2 + (y - G[a + 1]) ** 2 + (z - G[a + 2]) ** 2; G[a] = x; G[a + 1] = y; G[a + 2] = z;
+      }
+      move = Math.sqrt(m); it++;
+    }
+    return { it, ok: move < p.threshold };
+  }
+  // 3. inflate, then flatten the quads
+  const G1 = G0.slice(), W1 = Wa.map(w => 1 + w + 4 * sw);
+  const inflate = solve(G1, G => {
+    for (let i = 0; i < n; i++) { const w = Wa[i], a = i * 3; F[a] = K[a] - w * G[a]; F[a + 1] = K[a + 1] - w * G[a + 1]; F[a + 2] = K[a + 2] - w * G[a + 2]; }
+    for (let i = 0; i < n; i++) { const c = i % U; spring(G, i, c === U - 1 ? i - c : i + 1, restRing); if (i < n - U) spring(G, i, i + U, restVert); }
+  }, W1);
+  let G2 = G1, flatten = null;
+  if (p.planar_strength > 0) {
+    const pw = p.planar_strength; G2 = G1.slice();
+    flatten = solve(G2, G => {
+      for (let k = 0; k < n * 3; k++) F[k] = G1[k] - G[k];
+      for (let i = 0; i < n - U; i++) {
+        const c = i % U, b = c === U - 1 ? i - c : i + 1, q = [i * 3, b * 3, (b + U) * 3, (i + U) * 3], [A, B, C, D] = q;
+        const ux = G[C] - G[A], uy = G[C + 1] - G[A + 1], uz = G[C + 2] - G[A + 2], vx = G[D] - G[B], vy = G[D + 1] - G[B + 1], vz = G[D + 2] - G[B + 2];
+        let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.max(Math.sqrt(nx * nx + ny * ny + nz * nz), 1e-12); nx /= l; ny /= l; nz /= l;
+        const mx = (G[A] + G[B] + G[C] + G[D]) / 4, my = (G[A + 1] + G[B + 1] + G[C + 1] + G[D + 1]) / 4, mz = (G[A + 2] + G[B + 2] + G[C + 2] + G[D + 2]) / 4;
+        for (let j = 0; j < 4; j++) { const o = q[j], h = -pw * ((G[o] - mx) * nx + (G[o + 1] - my) * ny + (G[o + 2] - mz) * nz); F[o] += h * nx; F[o + 1] += h * ny; F[o + 2] += h * nz; }
+      }
+    }, Wa.map(() => 1 + 4 * pw));
+  }
+  return { U, V, pts, chosen, stages: [G0, G1, G2], runs: [null, inflate, flatten] };
+}
+
+/* ---------------------------------------------------------------- state */
+const DEFAULTS = { song: -1, max_gap: 1, fit_each: false, r_len: 2, theta_weight: .9, freq_range: "song", radius: 6, height: 60, margin: 2, u_mult: 5, v_count: 23, pieces: 2,
+  load: 1.5, spring_strength: .1266, spring_mult: 1, song_strength: 10000, planar_strength: 200, max_iter: 50000, threshold: 1e-6 };
+const FIELDS = [["radius", "Base radius (in)", 2, 14, .1], ["r_len", "Loudness depth, ± (in)", 0, 5, .1], ["height", "Height (in)", 10, 100, 1], ["margin", "Top and bottom margin (in)", 0, 10, .5],
+  ["theta_weight", "Pitch spread in slice", 0, 1, .05], ["max_gap", "Longest silence kept (s, 0 = all)", 0, 10, .25], ["u_mult", "Panels per song, around", 2, 12, 1], ["v_count", "Rings", 4, 50, 1], ["pieces", "Pieces per ring", 1, 8, 1],
+  ["load", "Outward load", 0, 500, .5], ["spring_strength", "Spring strength", 0, 2, .0001], ["spring_mult", "Spring rest length ×", .2, 2, .05], ["song_strength", "Song strength", 0, 10000, 10], ["planar_strength", "Flattening strength", 0, 500, 5]];
+const $ = id => document.getElementById(id), sets = JSON.parse($("data").textContent);
+let P = { ...DEFAULTS }, setI = 0, R = null, M = null, ref = null, stage = 2, mode = "lamp", hover = null, worker = null, dirty = true;
+const cam = {}; const resetCam = () => { Object.assign(cam, { az: -Math.PI / 2, el: .12, zoom: 1 }); dirty = true; };
+const letter = c => { let s = ""; c++; while (c) { const r = (c - 1) % 26; s = String.fromCharCode(65 + r) + s; c = (c - 1 - r) / 26; } return s; };
+// Cut-sheet label of a quad, as in stripSplitter.py: ring letter (A = bottom) + piece number around the ring
+const pieceOf = q => { const n = Math.max(1, Math.min(R.U, P.pieces)); let k = 0; while (k + 1 < n && Math.floor((k + 1) * R.U / n) <= q.col) k++; return letter(q.r) + (n > 1 ? k + 1 : ""); };
+const short = s => s.name.split(" - ")[0], esc = s => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+
+/* ---------------------------------------------------------------- run + measure */
+function solve() {
+  worker?.terminate(); worker = null; $("busy").className = ""; $("busy").textContent = "Solving…"; command();
+  const songs = sets[setI].songs, done = r => { R = r; R.songs = songs; $("busy").textContent = ""; measure(); };
+  const fail = () => { $("busy").className = "err"; $("busy").textContent = "The solver failed with these settings."; };
+  const here = () => setTimeout(() => { try { done(solveLamp(songs, P)); } catch (e) { console.error(e); fail(); } }, 20);
+  try {
+    const url = URL.createObjectURL(new Blob([solveLamp.toString() + ";onmessage=e=>postMessage(solveLamp(...e.data))"], { type: "text/javascript" }));
+    worker = new Worker(url); URL.revokeObjectURL(url);
+    worker.onmessage = e => { worker.terminate(); worker = null; done(e.data); };
+    worker.onerror = e => { e.preventDefault(); worker = null; here(); };
+    worker.postMessage([songs, P]);
+  } catch { here(); }
+}
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+  cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], norm = a => { const l = Math.hypot(...a) || 1e-12; return a.map(v => v / l); };
+function rayTri(o, d, a, b, c) {
+  const e1 = sub(b, a), e2 = sub(c, a), h = cross(d, e2), k = dot(e1, h); if (Math.abs(k) < 1e-12) return null;
+  const s = sub(o, a), u = dot(s, h) / k, q = cross(s, e1), v = dot(d, q) / k, t = dot(e2, q) / k;
+  return u < -1e-9 || v < -1e-9 || u + v > 1 + 1e-9 || t < 0 ? null : t;
+}
+function rayQuads(o, d) { const out = []; M.quads.forEach((q, i) => { const t = rayTri(o, d, q.a, q.b, q.c) ?? rayTri(o, d, q.a, q.c, q.d); if (t != null) out.push([t, i]); }); return out; }
+function measure() {
+  if (!R) return;
+  const { U, V } = R, G = R.stages[stage], at = i => [G[i * 3], G[i * 3 + 1], G[i * 3 + 2]], rad = v => Math.hypot(v[0], v[1]);
+  const diff = ref && ref.length === G.length ? Float64Array.from({ length: G.length / 3 }, (_, i) => Math.hypot(G[i * 3] - ref[i * 3], G[i * 3 + 1] - ref[i * 3 + 1], G[i * 3 + 2] - ref[i * 3 + 2])) : null;
+  M = { quads: [], pts: [], diff };
+  for (let r = 0; r < V; r++) for (let c = 0; c < U; c++) {
+    const ids = [r * U + c, r * U + (c + 1) % U, (r + 1) * U + (c + 1) % U, (r + 1) * U + c], [a, b, cc, d] = ids.map(at), n = norm(cross(sub(cc, a), sub(d, b)));
+    const rv = ids.map(i => rad(at(i)));
+    M.quads.push({ r, c, a, b, c: cc, d, n, col: c, warp: Math.abs(dot(sub(b, a), n)), rv, radius: rv.reduce((x, y) => x + y) / 4, dv: diff ? ids.map(i => diff[i]) : null });
+  }
+  for (const s of R.pts) {
+    const dir = [Math.cos(s.theta), Math.sin(s.theta), 0], hits = rayQuads([0, 0, s.z], dir).map(h => h[0]).sort((a, b) => Math.abs(a - s.r) - Math.abs(b - s.r));
+    M.pts.push({ ...s, pos: [dir[0] * s.r, dir[1] * s.r, s.z], surf: hits.length ? [dir[0] * hits[0], dir[1] * hits[0], s.z] : null, sr: hits[0], miss: hits.length ? s.r - hits[0] : null });
+  }
+  const miss = M.pts.filter(q => q.miss != null).map(q => Math.abs(q.miss)), warp = M.quads.map(q => q.warp), rs = M.quads.flatMap(q => q.rv), mean = a => a.reduce((x, y) => x + y, 0) / (a.length || 1);
+  M.maxWarp = Math.max(...warp); M.maxDiff = diff ? Math.max(...diff) : 0;
+  const run = R.runs[stage], f = (v, k = 2) => v.toFixed(k);
+  const rows = [["Peak miss, mean", f(mean(miss)) + " in"], ["Peak miss, worst", f(Math.max(0, ...miss)) + " in"], ["Radius", f(Math.min(...rs)) + " to " + f(Math.max(...rs)) + " in"],
+    ["Quad warp, worst", f(M.maxWarp, 3) + " in"], ["Mesh", V + " rings × " + U + " panels"], ["Solver", stage === 0 ? "not run" : !run ? "flattening off" : run.it.toLocaleString("en-US") + (run.ok ? " steps, settled" : " steps, NOT settled")]];
+  $("stats").innerHTML = rows.map(([k, v]) => `<div><span>${k}</span><b${/NOT/.test(v) ? ' class="err"' : ""}>${v}</b></div>`).join("");
+  const db = document.querySelector("#mode [data-v=diff]"); db.disabled = !diff; if (!diff && mode === "diff") mode = "lamp";
+  if (ref) {
+    $("objMsg").className = diff ? "" : "err";
+    $("objMsg").textContent = diff ? `${refName}: largest vertex difference ${M.maxDiff < 1e-3 ? M.maxDiff.toExponential(1) : f(M.maxDiff, 3)} in from the ${["start", "inflated", "flattened"][stage]} shape.`
+      : `${refName} has ${ref.length / 3} vertices and this lamp has ${G.length / 3}. Match the songs and settings to compare.`;
+  }
+  hover = null; $("tip").style.display = "none"; buttons(); build(); drawMap(); dirty = true;
+}
+
+/* ---------------------------------------------------------------- colour */
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255), ramp = (cs, t) => { t = Math.min(1, Math.max(0, t)) * (cs.length - 1); const i = Math.min(cs.length - 2, Math.floor(t)), a = hex(cs[i]), b = hex(cs[i + 1]); return a.map((v, k) => v + (b[k] - v) * (t - i)); };
+const DIV = ["#84b9f3", "#338ced", "#1b64be", "#45454a", "#b83a3b", "#eb6263", "#f7a9a5"], SEQ = ["#16283f", "#0f4a96", "#2370cd", "#519ced", "#9dc8f7", "#cce3fd"];
+const diffMax = () => Math.max(M.maxDiff, .001), warpMax = () => Math.max(M.maxWarp, .001), rl = () => Math.max(P.r_len, .01);
+function colour(q, k) {   // k = corner index, or -1 for the whole quad
+  if (mode === "warp") return ramp(SEQ, q.warp / warpMax());
+  if (mode === "diff") return ramp(SEQ, (k < 0 ? Math.max(...q.dv) : q.dv[k]) / diffMax());
+  return ramp(DIV, .5 + ((k < 0 ? q.radius : q.rv[k]) - P.radius) / rl() / 2);
+}
+function legend() {
+  const g = (cs, a, b) => `<span>${a}</span><i style="background:linear-gradient(90deg,${cs})"></i><span>${b}</span>`;
+  $("legend").innerHTML = mode === "warp" ? g(SEQ, "0 warp", warpMax().toFixed(3) + " in") : mode === "diff" ? g(SEQ, "0 difference", diffMax().toPrecision(2) + " in")
+    : (mode === "lamp" ? "Unrolled view: " : "") + g(DIV, (P.radius - P.r_len).toFixed(1) + " in, quiet", (P.radius + P.r_len).toFixed(1) + " in, loud");
+}
+
+/* ---------------------------------------------------------------- 3D */
+const cv = $("gl"), gl = cv.getContext("webgl", { antialias: true, alpha: false });
+let prog, buf = {}, VP = null, eye = [0, 0, 0];
+if (gl) {
+  const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(o)); return o; };
+  prog = gl.createProgram();
+  gl.attachShader(prog, sh(gl.VERTEX_SHADER, `attribute vec3 p,n,c;uniform mat4 m;uniform float size,bias;varying vec3 vp,vn,vc;
+    void main(){vp=p;vn=n;vc=c;gl_Position=m*vec4(p,1.);gl_Position.z-=bias*gl_Position.w;gl_PointSize=size;}`));
+  gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, `precision highp float;varying vec3 vp,vn,vc;uniform int kind;uniform vec3 eye;uniform float alpha,baseR;
+    void main(){vec3 col=vc;float a=alpha;vec3 v=normalize(eye-vp);
+    if(kind==0){ // paper lit by a tube on the axis
+      float r=max(length(vp.xy),.01);float hit=abs(dot(normalize(vn),vec3(vp.xy/r,0.)));
+      float k=pow(baseR/r,1.1)*(.25+.75*hit*hit*hit)*(.62+.38*abs(dot(normalize(vn),v)));
+      col=mix(vec3(.55,.24,.08),vec3(1.,.83,.58),clamp(k,0.,1.))*(.45+.6*clamp(k,0.,1.2));}
+    else if(kind==1){col=vc*(.72+.28*abs(dot(normalize(vn),v)));}
+    else if(kind==3){float d=length(gl_PointCoord-.5);if(d>.5)discard;col=d>.33?vec3(.07):vc;}
+    gl_FragColor=vec4(col,a);}`));
+  gl.linkProgram(prog); gl.useProgram(prog);
+  for (const k of ["tri", "edge", "stick", "pts", "hi"]) buf[k] = { b: gl.createBuffer(), n: 0 };
+  ["p", "n", "c"].forEach((k, i) => { prog[k] = gl.getAttribLocation(prog, k); gl.enableVertexAttribArray(prog[k]); });
+  for (const k of ["m", "size", "bias", "kind", "eye", "alpha", "baseR"]) prog["u_" + k] = gl.getUniformLocation(prog, k);
+} else { $("busy").className = "err"; $("busy").textContent = "This browser has WebGL turned off, so only the unrolled view is shown."; }
+const fill = (k, a) => { gl.bindBuffer(gl.ARRAY_BUFFER, buf[k].b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(a), gl.DYNAMIC_DRAW); buf[k].n = a.length / 9; };
+function build() {
+  legend(); if (!gl) return;
+  const t = [], e = [], s = [], q = [], Z = [0, 0, 1], dark = mode === "lamp" ? [.36, .17, .06] : [.07, .07, .07], white = [1, 1, 1];
+  for (const f of M.quads) {
+    const v = [f.a, f.b, f.c, f.d];
+    for (const k of [0, 1, 2, 0, 2, 3]) t.push(...v[k], ...f.n, ...colour(f, k));
+    e.push(...f.a, ...Z, ...dark, ...f.b, ...Z, ...dark, ...f.a, ...Z, ...dark, ...f.d, ...Z, ...dark);
+    if (f.r === R.V - 1) e.push(...f.d, ...Z, ...dark, ...f.c, ...Z, ...dark);
+  }
+  for (const a of M.pts) { q.push(...a.pos, ...Z, ...white); if (a.surf) s.push(...a.pos, ...Z, ...white, ...a.surf, ...Z, ...white); }
+  fill("tri", t); fill("edge", e); fill("stick", s); fill("pts", q);
+}
+function camera(w, h) {
+  const tf = Math.tan(Math.PI / 12), H = P.height, wide = (P.radius + P.r_len) * 1.25, dist = Math.max(H * .58 / tf, wide / (tf * w / h)) / cam.zoom + wide;
+  const t = [0, 0, H / 2], ce = Math.cos(cam.el); eye = [t[0] + dist * ce * Math.cos(cam.az), t[1] + dist * ce * Math.sin(cam.az), t[2] + dist * Math.sin(cam.el)];
+  const b = norm(sub(eye, t)), r = norm(cross([0, 0, 1], b)), u = cross(b, r), fx = h / w / tf, fy = 1 / tf, n = dist * .05, f = dist + H * 2, A = (f + n) / (n - f), B = 2 * f * n / (n - f);
+  const row = (a, s) => [a[0] * s, a[1] * s, a[2] * s, -dot(a, eye) * s], X = row(r, fx), Y = row(u, fy), D = row(b, 1), ZZ = D.map(v => v * A); ZZ[3] += B;
+  VP = { m: [0, 1, 2, 3].flatMap(i => [X[i], Y[i], ZZ[i], -D[i]]), X, Y, D, w, h, b, r, u, tf };
+}
+const project = p => { const g = a => a[0] * p[0] + a[1] * p[1] + a[2] * p[2] + a[3], w = -g(VP.D); return [(g(VP.X) / w + 1) / 2 * VP.w, (1 - g(VP.Y) / w) / 2 * VP.h]; };
+const facing = p => p[0] * (eye[0] - p[0]) + p[1] * (eye[1] - p[1]) > 0;
+function fit(c) { const d = Math.min(devicePixelRatio || 1, 2), w = c.clientWidth, h = c.clientHeight; if (c.width !== Math.round(w * d) || c.height !== Math.round(h * d)) { c.width = Math.round(w * d); c.height = Math.round(h * d); } return [w, h, d]; }
+function draw() {
+  requestAnimationFrame(draw); if (!dirty || !M) return; dirty = false;
+  const [w, h, dpr] = fit(cv); if (!w || !h) return; camera(w, h); if (!gl) return;
+  gl.viewport(0, 0, cv.width, cv.height); gl.clearColor(.082, .078, .075, 1); gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.uniformMatrix4fv(prog.u_m, false, VP.m); gl.uniform3fv(prog.u_eye, eye); gl.uniform1f(prog.u_baseR, P.radius);
+  const pass = (k, type, kind, alpha, bias, size = 1) => {
+    if (!buf[k].n) return; gl.bindBuffer(gl.ARRAY_BUFFER, buf[k].b); ["p", "n", "c"].forEach((a, i) => { if (prog[a] >= 0) gl.vertexAttribPointer(prog[a], 3, gl.FLOAT, false, 36, i * 12); });
+    gl.uniform1i(prog.u_kind, kind); gl.uniform1f(prog.u_alpha, alpha); gl.uniform1f(prog.u_bias, bias); gl.uniform1f(prog.u_size, size); gl.drawArrays(type, 0, buf[k].n); };
+  const x = $("sXray").checked;
+  if (x) gl.depthMask(false);
+  pass("tri", gl.TRIANGLES, mode === "lamp" ? 0 : 1, x ? .3 : 1, 0);
+  if ($("sWire").checked) pass("edge", gl.LINES, 2, x ? .9 : .75, .0004);
+  if ($("sPts").checked) { pass("stick", gl.LINES, 2, 1, .0008); pass("pts", gl.POINTS, 3, 1, .0012, 8 * dpr); }
+  const hq = hover?.quad != null ? M.quads[hover.quad] : null;
+  if (hq) { const v = [hq.a, hq.b, hq.c, hq.d]; fill("hi", [0, 1, 1, 2, 2, 3, 3, 0].flatMap(i => [...v[i], 0, 0, 1, 1, 1, 1])); pass("hi", gl.LINES, 2, 1, .001); }
+  const o = $("over"), [ow, oh, od] = fit(o), g = o.getContext("2d"); g.setTransform(od, 0, 0, od, 0, 0); g.clearRect(0, 0, ow, oh);
+  if ($("sWire").checked) {
+    g.font = "11px system-ui"; g.fillStyle = "#a79f94"; g.textAlign = "center"; g.textBaseline = "top";
+    g.textAlign = "left"; g.textBaseline = "middle"; let last = Infinity;   // ring letters beside the right-hand outline, bottom to top
+    for (let r = 0; r < R.V; r++) {
+      const [px, py] = M.quads.slice(r * R.U, (r + 1) * R.U).map(q => project(q.a.map((v, i) => (v + q.b[i] + q.c[i] + q.d[i]) / 4))).reduce((m, p) => p[0] > m[0] ? p : m);
+      if (Math.abs(last - py) >= 11) { g.fillText(letter(r), px + 10, py); last = py; }
+    }
+  }
+  if (hover?.pt != null) { const [px, py] = project(M.pts[hover.pt].pos); ring(g, px, py); }
+}
+const ring = (g, x, y) => { g.strokeStyle = "#f2b866"; g.lineWidth = 2; g.beginPath(); g.arc(x, y, 8, 0, 7); g.stroke(); };
+
+/* ---------------------------------------------------------------- unrolled map: the grid the solver hangs song peaks on */
+const map = $("map"); let box = null;
+function drawMap() {
+  if (!M) return; const [w, h, d] = fit(map), g = map.getContext("2d"), { U, V } = R; if (!w || !h) return; g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
+  const L = 40, T = 46, W = w - L - 28, H = h - T - 30; box = { L, T, W, H }; const cw = W / U, ch = H / V; g.font = "11px system-ui"; g.textBaseline = "middle";
+  for (const q of M.quads) { const c = colour(q, -1).map(v => Math.round(v * 255)), x = L + q.col * cw, y = T + H - (q.r + 1) * ch; g.fillStyle = `rgb(${c})`; g.fillRect(x, y, cw + .4, ch + .4); }
+  if ($("sWire").checked) { g.strokeStyle = "rgba(0,0,0,.35)"; g.lineWidth = 1; g.beginPath(); for (let c = 0; c <= U; c++) { g.moveTo(L + c * cw, T); g.lineTo(L + c * cw, T + H); } for (let r = 0; r <= V; r++) { g.moveTo(L, T + r * ch); g.lineTo(L + W, T + r * ch); } g.stroke(); }
+  g.fillStyle = "#a79f94"; g.textAlign = "right"; for (let k = 0; k <= 4; k++) g.fillText(+(P.height * k / 4).toFixed(1) + (k === 4 ? " in" : ""), L - 6, T + H - H * k / 4);
+  g.textAlign = "left"; const every = Math.ceil(12 / ch); for (let r = 0; r < V; r += every) g.fillText(letter(r), L + W + 8, T + H - (r + .5) * ch);
+  g.textAlign = "center"; g.fillText("Rings A to " + letter(V - 1) + ", unrolled around the lamp", L + W / 2, T + H + 16);
+  const n = R.chosen.length; g.strokeStyle = "#f1ece4"; g.lineWidth = 1.5;
+  R.chosen.forEach((idx, i) => {
+    const x = L + W * i / n, sw = W / n; if (i) { g.beginPath(); g.moveTo(x, T - 10); g.lineTo(x, T + H); g.stroke(); }
+    let s = short(R.songs[idx]); while (s.length > 1 && g.measureText(s).width > sw - 8) s = s.slice(0, -1); g.fillStyle = "#f1ece4"; g.fillText(s, x + sw / 2, T - 14); });
+  if ($("sPts").checked) for (const q of M.pts) { const [x, y] = mapXY(q); g.beginPath(); g.arc(x, y, 4, 0, 7); g.fillStyle = "#fff"; g.fill(); g.lineWidth = 1.5; g.strokeStyle = "#151413"; g.stroke(); }
+  if (hover?.quad != null) { const q = M.quads[hover.quad]; g.strokeStyle = "#fff"; g.lineWidth = 2; g.strokeRect(L + q.col * cw, T + H - (q.r + 1) * ch, cw, ch); }
+  if (hover?.pt != null) ring(g, ...mapXY(M.pts[hover.pt]));
+}
+const mapXY = q => [box.L + (q.theta / (2 * Math.PI) % 1) * box.W, box.T + box.H - q.z / P.height * box.H];
+
+/* ---------------------------------------------------------------- hover + camera input */
+function nearest(list, x, y) { let best = null, bd = 11; list.forEach((p, i) => { if (!p) return; const d = Math.hypot(p[0] - x, p[1] - y); if (d < bd) { bd = d; best = i; } }); return best; }
+function setHover(h, e) {
+  const same = (h?.pt ?? null) === (hover?.pt ?? null) && (h?.quad ?? null) === (hover?.quad ?? null); hover = h; const tip = $("tip");
+  if (!h) tip.style.display = "none"; else {
+    if (h.pt != null) { const q = M.pts[h.pt]; tip.textContent = `${short(R.songs[q.song])} at ${q.time.toFixed(2)} s\n${Math.round(q.freq)} Hz, ${q.db.toFixed(1)} dB\nTarget radius ${q.r.toFixed(2)} in\n` + (q.miss == null ? "No surface at this height" : `Surface ${q.sr.toFixed(2)} in, miss ${(q.miss > 0 ? "+" : "") + q.miss.toFixed(2)} in`); }
+    else { const q = M.quads[h.quad]; tip.textContent = `Ring ${letter(q.r)}, piece ${pieceOf(q)}\nPanel ${q.col + 1} of ${R.U} around\nRadius ${q.radius.toFixed(2)} in\nWarp ${q.warp.toFixed(3)} in` + (q.dv ? `\nDifference ${Math.max(...q.dv).toPrecision(2)} in` : ""); }
+    tip.style.display = "block"; tip.style.left = Math.max(4, Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8)) + "px"; tip.style.top = Math.max(4, Math.min(e.clientY + 14, innerHeight - tip.offsetHeight - 8)) + "px";
+  }
+  if (!same) { dirty = true; drawMap(); }
+}
+const touches = new Map(); let pinch = 0;
+const zoom = k => { cam.zoom = Math.min(12, Math.max(.4, cam.zoom * k)); dirty = true; }, turn = (a, b) => { cam.az += a; cam.el = Math.max(-1.5, Math.min(1.5, cam.el + b)); dirty = true; };
+cv.onpointerdown = e => { cv.setPointerCapture(e.pointerId); touches.set(e.pointerId, e); pinch = 0; setHover(null); };
+cv.onpointerup = cv.onpointercancel = e => { touches.delete(e.pointerId); pinch = 0; };
+cv.onpointermove = e => {
+  const o = touches.get(e.pointerId);
+  if (o) { touches.set(e.pointerId, e); if (touches.size === 1) turn((o.clientX - e.clientX) * .008, (e.clientY - o.clientY) * .008); else { const [a, b] = [...touches.values()], d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); if (pinch) zoom(d / pinch); pinch = d; } return; }
+  if (!M || !VP) return; const bx = cv.getBoundingClientRect(), x = e.clientX - bx.left, y = e.clientY - bx.top, xr = $("sXray").checked;
+  const pt = $("sPts").checked ? nearest(M.pts.map(q => xr || facing(q.pos) && !(q.miss < -.05) ? project(q.pos) : null), x, y) : null;
+  if (pt != null) return setHover({ pt }, e);
+  const sx = (2 * x / VP.w - 1) * VP.tf * VP.w / VP.h, sy = (1 - 2 * y / VP.h) * VP.tf, d = norm([0, 1, 2].map(i => VP.r[i] * sx + VP.u[i] * sy - VP.b[i])), hit = rayQuads(eye, d).sort((a, b) => a[0] - b[0])[0];
+  setHover(hit ? { quad: hit[1] } : null, e);
+};
+cv.onpointerleave = map.onpointerleave = () => setHover(null);
+cv.addEventListener("wheel", e => { e.preventDefault(); zoom(Math.exp(-e.deltaY * .0015)); }, { passive: false });
+cv.ondblclick = resetCam;
+cv.onkeydown = e => { const f = { ArrowLeft: () => turn(-.1, 0), ArrowRight: () => turn(.1, 0), ArrowUp: () => turn(0, .1), ArrowDown: () => turn(0, -.1), "+": () => zoom(1.15), "=": () => zoom(1.15), "-": () => zoom(.87), Home: resetCam }[e.key]; if (f) { e.preventDefault(); f(); } };
+map.onpointermove = e => {
+  if (!box || !M) return; const b = map.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top, pt = $("sPts").checked ? nearest(M.pts.map(mapXY), x, y) : null; if (pt != null) return setHover({ pt }, e);
+  const c = Math.floor((x - box.L) / box.W * R.U), r = Math.floor((box.T + box.H - y) / box.H * R.V); setHover(c >= 0 && c < R.U && r >= 0 && r < R.V ? { quad: r * R.U + c } : null, e);
+};
+
+/* ---------------------------------------------------------------- controls */
+function buttons() { for (const [id, v] of [["stage", String(stage)], ["mode", mode]]) document.querySelectorAll(`#${id} button`).forEach(b => b.setAttribute("aria-pressed", b.dataset.v === v)); }
+$("stage").onclick = e => { if (e.target.dataset.v) { stage = +e.target.dataset.v; measure(); } };
+$("mode").onclick = e => { if (e.target.dataset.v && !e.target.disabled) { mode = e.target.dataset.v; measure(); } };
+for (const id of ["sPts", "sWire", "sXray"]) $(id).onchange = () => { dirty = true; drawMap(); };
+let timer; const later = () => { clearTimeout(timer); command(); timer = setTimeout(solve, 150); };
+function params() {
+  $("params").innerHTML = FIELDS.map(([k, l, a, b, s]) => `<div class="row"><label for="n_${k}">${l}</label><input type="number" id="n_${k}" min="${a}" max="${b}" step="${s}" value="${P[k]}"><input type="range" aria-label="${l}" id="r_${k}" min="${a}" max="${b}" step="${s}" value="${P[k]}"></div>`).join("")
+    + `<div class="row"><label for="freq">Pitch range</label><span></span><select id="freq"><option value="song">Each song's own</option><option value="all">Shared by all songs</option><option value="fixed">Fixed, 2500 to 8000 Hz</option></select></div><label class="chk"><input type="checkbox" id="fitEach">Stretch every song to full height</label>`;
+  for (const [k, , a, b, s] of FIELDS) for (const [me, other] of [["n_", "r_"], ["r_", "n_"]]) $(me + k).oninput = e => {
+    let v = parseFloat(e.target.value); if (!isFinite(v)) return; v = Math.min(b, Math.max(a, s === 1 ? Math.round(v) : v));
+    P[k] = v; $(other + k).value = v; if (P.r_len >= P.radius) { P.r_len = Math.max(0, +(P.radius - .1).toFixed(2)); $("n_r_len").value = $("r_r_len").value = P.r_len; } later(); };
+  for (const [k] of FIELDS) $("n_" + k).onchange = () => { $("n_" + k).value = P[k]; };
+  $("freq").value = P.freq_range; $("freq").onchange = e => { P.freq_range = e.target.value; later(); };
+  $("fitEach").checked = P.fit_each; $("fitEach").onchange = e => { P.fit_each = e.target.checked; later(); };
+}
+$("reset").onclick = () => { P = { ...DEFAULTS, song: P.song }; params(); solve(); };
+function command() {
+  const py = v => v === true ? "True" : v === false ? "False" : typeof v === "string" ? `"${v}"` : v, changed = Object.keys(DEFAULTS).filter(k => P[k] !== DEFAULTS[k]);
+  const path = (sets[setI].path || "path/to/mp3_folder").replace(/\/[^/]*Peaks$/, "");   // the .mp3 files sit above the old CSV folders
+  const s = `folder = "${path}"\nWRITE_OBJ = True\n\n` + (changed.length ? "# in SETTINGS\n" + changed.map(k => `${k}=${py(P[k])},`).join("\n") : "# SETTINGS: keep the defaults");
+  $("cmd").textContent = s;
+}
+$("copy").onclick = async () => { try { await navigator.clipboard.writeText($("cmd").textContent); $("copy").textContent = "Copied"; } catch { getSelection().selectAllChildren($("cmd")); $("copy").textContent = "Selected, press ⌘C"; } setTimeout(() => $("copy").textContent = "Copy settings", 1800); };
+function lists() {
+  $("set").innerHTML = sets.map((s, i) => `<option value="${i}">${esc(s.name)} (${s.songs.length} song${s.songs.length > 1 ? "s" : ""})</option>`).join(""); $("set").value = setI;
+  $("song").innerHTML = `<option value="-1">All songs together</option>` + sets[setI].songs.map((s, i) => `<option value="${i}">Only ${esc(short(s))}, ${s.rows.length} peaks</option>`).join(""); $("song").value = P.song;
+}
+const pick = i => { setI = i; P.song = -1; lists(); solve(); };
+$("set").onchange = e => pick(+e.target.value); $("song").onchange = e => { P.song = +e.target.value; solve(); };
+$("csvBtn").onclick = () => $("csv").click(); $("objBtn").onclick = () => $("obj").click();
+$("csv").onchange = async e => {
+  const files = [...e.target.files].sort((a, b) => a.name < b.name ? -1 : 1), songs = [], bad = [];
+  for (const f of files) {
+    const lines = (await f.text()).replace(/^﻿/, "").split(/\r?\n/).filter(Boolean), head = (lines[0] || "").split(",").map(s => s.trim()), at = ["time_s", "frequency_hz", "intensity_db"].map(k => head.indexOf(k));
+    const rows = at.includes(-1) ? [] : lines.slice(1).map(l => { const c = l.split(","); return at.map(i => parseFloat(c[i])); }).filter(r => r.every(isFinite)).sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+    rows.length ? songs.push({ name: f.name.replace(/^peaks_/, "").replace(/\.csv$/i, ""), rows }) : bad.push(f.name);
+  }
+  $("csvMsg").hidden = !bad.length; $("csvMsg").textContent = bad.length ? `Skipped ${bad.join(", ")}: needs time_s, frequency_hz and intensity_db columns.` : "";
+  e.target.value = ""; if (songs.length) { sets.push({ name: "Opened files", songs }); pick(sets.length - 1); }
+};
+let refName = "";
+$("obj").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return; const v = []; for (const l of (await f.text()).split("\n")) if (l.startsWith("v ")) { const [x, y, z] = l.slice(2).trim().split(/\s+/).map(Number); v.push(x + 50, y + 50, z); }   // LampInflater.ORIGIN
+  e.target.value = ""; refName = f.name; ref = v; if (R) { if (v.length === R.stages[stage].length) mode = "diff"; measure(); }
+};
+new ResizeObserver(() => { dirty = true; drawMap(); }).observe(document.querySelector(".views"));
+resetCam(); params(); lists(); buttons(); solve(); draw();
+</script>
+</body>
+</html>
